@@ -125,6 +125,8 @@ python tools/audit.py build/test/chrome.mp4
 
 - 抖音　28646357799  小红书　95131196802
 
+- 代码原创大佬抖音75941145038 
+
 ## 开源协议
 
 项目代码采用 [MIT License](LICENSE)。场景、配乐、展示素材与工具说明见 [来源及许可声明](THIRD_PARTY_NOTICES.md)。
