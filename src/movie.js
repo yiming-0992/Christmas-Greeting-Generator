@@ -1,13 +1,8 @@
 // Local MP4 data is consumed in bounded chunks. The in-memory URL is also the preview source.
-const parts=[];
+
 let source, sourceURL;
 const from64=s=>{if(Uint8Array.fromBase64)return Uint8Array.fromBase64(s);let str=atob(s),b=new Uint8Array(str.length);for(let i=0;i<str.length;i++) b[i]=str.charCodeAt(i);return b};
-const atoms=Object.fromEntries(Object.entries(index.atoms).map(([k,b])=>[k,from64(b)]));
-function ingest(script){
- const chunk=script.previousElementSibling;
- parts.push(new Blob([from64(chunk.textContent)]));
- chunk.remove();script.remove();
-}
+let atoms=Object.fromEntries(Object.entries(index.atoms).map(([k,b])=>[k,from64(b)]));
 const frameUS=n=>Math.round(n*1000000/60);
 const delay=n=>new Promise(resolve=>setTimeout(resolve,n));
 function packMovie(samples,desc,colour){
@@ -55,7 +50,7 @@ async function exportMovie(card,signal,progress,software){
  const canvas=document.createElement('canvas');canvas.width=1920;canvas.height=1080;
  const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:false});
  const samples=[];
- let err,desc,color,rendered=0,last=Date.now(),codec,decoder;
+ let err,desc,color,last=Date.now(),codec;
  const fail=e=>{err=e};
  const check=()=>{signal.throwIfAborted();if(err)throw err;if(Date.now()-last>70000)throw Error('编码器长时间未响应')};
  function report(chunk,meta){
@@ -71,17 +66,12 @@ async function exportMovie(card,signal,progress,software){
      last=Date.now();
    }catch(e){fail(e)}
  }
- function composite(frame){
-   try{
-     check();
-     const n=Math.round(frame.timestamp*60/1e6);
-     if(n!==rendered)throw Error('解码帧顺序异常');
-     ctx.drawImage(frame,0,0,1920,1080);
-     drawLetter(ctx,n/60,card);
-     const final=new VideoFrame(canvas,{timestamp:frameUS(n),duration:frameUS(n+1)-frameUS(n)});
-     try{codec.encode(final,{keyFrame:n%120===0})}finally{final.close()}
-     rendered++;
-   }catch(e){fail(e)}finally{frame.close()}
+ function composite(n){
+    check();
+    drawFilm(ctx,n/60,false);
+    drawLetter(ctx,n/60,card);
+    const frame=new VideoFrame(canvas,{timestamp:frameUS(n),duration:frameUS(n+1)-frameUS(n)});
+    try{codec.encode(frame,{keyFrame:n%120===0})}finally{frame.close()}
  }
  try{
    const configs=[];
@@ -92,23 +82,15 @@ async function exportMovie(card,signal,progress,software){
    let config;for(const c of configs){try{if((await VideoEncoder.isConfigSupported(c)).supported){config=c;break}}catch{}}
    if(!config)throw Error('当前浏览器缺少 H.264 编码器');
    codec=new VideoEncoder({output:report,error:fail});codec.configure(config);
-   decoder=new VideoDecoder({output:composite,error:fail});
-   decoder.configure({codec:'avc1.'+Array.from(atoms.avcC.slice(1,4),n=>n.toString(16).padStart(2,'0')).join(''),description:atoms.avcC,hardwareAcceleration:software?'prefer-software':'no-preference'});
-   // Read in decoding order and preserve presentation timestamps. Limit frames in flight.
-   for(let i=0;i<900;i+=12){
+   for(let n=0;n<900;n++){
      check();
-     const batch=index.video.slice(i,i+12),first=batch[0][0],end=batch.at(-1);
-     const buffer=new Uint8Array(await source.slice(first,end[0]+end[1]).arrayBuffer());
-     for(const [j,[p,l,n,key]] of batch.entries()){
-       while(i+j-samples.length>40||decoder.decodeQueueSize>12||codec.encodeQueueSize>8){check();await delay(5)}
-       check();
-       decoder.decode(new EncodedVideoChunk({type:key?'key':'delta',timestamp:frameUS(n),duration:frameUS(n+1)-frameUS(n),data:buffer.subarray(p-first,p-first+l)}));
-     }
+     while(n-samples.length>40 || codec.encodeQueueSize>6){check();await delay(6)}
+     composite(n);
+     if(n%3===0)await delay(0);
    }
-   await decoder.flush();check();await codec.flush();check();
+   await codec.flush();check();
    return packMovie(samples,desc,color);
  }finally{
-   if(decoder&&decoder.state!=='closed')decoder.close();
    if(codec&&codec.state!=='closed')codec.close();
    canvas.width=1;
  }

@@ -1,170 +1,224 @@
-'use strict';
 const $=id=>document.getElementById(id);
-const film=$('film'),overlay=$('overlay'),ctx=overlay.getContext('2d',{willReadFrequently:true}),player=$('player');
-let busy=false,controller,card,loaded=false,still=true,timer,savedURL,raf=0,drag=false,resume=false;
-const setIcon=(id,kind)=>$(id).querySelector('use').setAttribute('href','#'+kind);
-const setButton=(id,text)=>$(id).querySelector('span').textContent=text;
-function randomSeed(x){return ()=>{x=(Math.imul(1664525,x)+1013904223)>>>0;return x/4294967296}}
-function decorate(){
- const sky=$('sky'),s=sky.getContext('2d');sky.width=1800;sky.height=1100;
- let r=randomSeed(31225);
- for(let i=0;i<1070;i++){
-   const x=r()*1800,y=r()*1100;
-   s.fillStyle=r()>.7?'#f8d293':'#ace4ff';s.globalAlpha=.1+r()*.48;
-   if(i%35===0)star(s,x,y,2+3*r());
-   else{s.beginPath();s.arc(x,y,.23+Math.pow(r(),4)*1.4,0,7);s.fill()}
- }
- const g=$('sprig').getContext('2d');g.lineCap='round';
- function twig(x,y,X,Y,n){
-   let dx=X-x,dy=Y-y,h=Math.hypot(dx,dy);dx/=h;dy/=h;
-   g.strokeStyle='#795b36';g.lineWidth=3;g.beginPath();g.moveTo(x,y);g.lineTo(X,Y);g.stroke();
-   for(let i=0;i<n;i++){
-     let t=.02+.96*i/n,u=x+dx*h*t,v=y+dy*h*t;
-     for(let sign of [-1,1]){
-       let a=.23+r()*.73,b=(.63+r()*.45)*(48+53*(1-t)),z=sign*a;
-       g.strokeStyle=['#225349','#426751','#617e5e','#183d38','#728768'][Math.floor(r()*5)];g.globalAlpha=.48+r()*.44;g.lineWidth=1.4+r()*2.5;
-       g.beginPath();g.moveTo(u,v);g.quadraticCurveTo(u+b*.35*(dx-dy*z*1.65),v+b*.35*(dy+dx*z*1.65),u+b*(dx-dy*z),v+b*(dy+dx*z));g.stroke()
-     }
-   }g.globalAlpha=1;
- }
- twig(542,-19,145,73,85);twig(559,12,390,225,57);twig(424,14,222,138,49);twig(513,3,281,176,55);twig(548,51,476,256,50);
- for(let [x,y,a] of [[367,85,16],[399,109,19],[351,119,16],[420,83,15],[455,173,13],[485,164,13],[223,72,11],[245,91,13]]){
-   let f=g.createRadialGradient(x-a*.37,y-a*.5,0,x,y,a);f.addColorStop(0,'#ffc39b');f.addColorStop(.21,'#c14129');f.addColorStop(1,'#7a1915');g.fillStyle=f;g.beginPath();g.arc(x,y,a,0,7);g.fill()
- }
- for(let [x,y,a] of [[135,138,10],[73,87,6],[301,248,11],[202,173,5],[391,272,6]]){g.fillStyle='#c09b56';star(g,x,y,a)}
-}
-let prevTime=-1,prevCard=null,prevMode;
-function paint(t){
- const phase=t<10?0:t>=13.98&&t<14.5?13.98:t;
- if(phase!==prevTime||card!==prevCard){
-   if(phase||prevTime>0){ctx.clearRect(0,0,780,1080);drawLetter(ctx,t,card)}
-   prevTime=phase;prevCard=card;
- }
- if($('cardBack').hidden===still)$('cardBack').hidden=!still;
- $('seek').value=t;$('seek').style.setProperty('--pos',t/15*100+'%');
- const stamp='00:'+String(Math.floor(t+.00005)).padStart(2,'0');
- if($('clock').textContent!==stamp)$('clock').textContent=stamp;
- const mode=still?'片尾效果 · 祝福从第 10 秒浮现':t<10?'影片预览 · 祝福从第 10 秒浮现':'影片预览 · 圣诞祝福';
- if(mode!==prevMode){$('scene').textContent=mode;prevMode=mode}
-}
-function previewButtons(){
- const playing=!film.paused&&!film.ended;
- setIcon('toggle',playing?'pause':'play');$('toggle').title=playing?'暂停':still?'从头播放':'播放';$('toggle').setAttribute('aria-label',$('toggle').title);
- $('surface').setAttribute('aria-label',$('toggle').title);
- setIcon('preview',playing?'pause':'play');setButton('preview',playing?'暂停':still||film.ended?'预览':'重播');
-}
-function tick(){
- paint(still?13.35:film.currentTime);if(!film.paused)raf=requestAnimationFrame(tick);
-}
-function showCard(){
- film.pause();still=true;
- if(loaded&&film.currentTime>0)film.currentTime=0;
- paint(13.35);previewButtons();
-}
-function play(reset=false){
- if(!loaded||busy)return;
- if((reset||still||film.ended||film.currentTime>=14.99)&&film.currentTime!==0)film.currentTime=0;
- still=false;
- film.play().catch(e=>{if(e.name!=='AbortError')$('status').textContent='播放受阻，请再点一次预览。'});
-}
-function toggle(){film.paused?play():film.pause()}
+const film=$('film'),player=$('player'),view=$('view').getContext('2d',{alpha:false}),overlay=$('overlay').getContext('2d');
+const titles=/*@titles*/[];
+const starts=/*@starts*/[];
+const icon=(id,k)=>$(id).querySelector('use').setAttribute('href','#'+k);
+let scene=0,engine,glCanvas,card,mode='auto',still=true,busy=false,raf,drag=false,resume=false,time=13.35,controller,savedURL,timer;
+let custom,originalAudio,originalIndex=index,originalAtoms=atoms,trackURL;
+const themes=()=>Array.from($('gallery').children);
+const modes=()=>Array.from($('modes').children);
+const fields=['who','words','sender'];
 function clearSaved(){
- if(savedURL){URL.revokeObjectURL(savedURL);savedURL=null}
- $('status').replaceChildren();
+ if(savedURL)URL.revokeObjectURL(savedURL);
+ savedURL=null;$('status').replaceChildren()
+}
+function tidy(el,limit){
+ let chars=letters(el.value.replace(/\r/g,''));
+ if(el.id==='words'){
+    let n=0;chars=chars.filter(c=>c==='\n'||++n<=limit).join('').split('\n').slice(0,4).join('\n');
+ }else chars=chars.slice(0,limit).join('');
+ if(chars!==el.value)el.value=chars;
+ return letters(chars.replace(/\n/g,'')).length+' / '+limit
 }
 function update(){
- let name=$('who'),words=$('words');
- const nm=letters(name.value.slice(0,512)).slice(0,12).join('');
- const txt=letters(words.value.slice(0,1024).split('\n').slice(0,4).join('\n')).slice(0,36).join('');
- const clippedName=nm!==name.value,clippedNote=txt!==words.value;
- if(clippedName)name.value=nm;
- if(clippedNote)words.value=txt;
- $('nc').textContent=letters(nm).length+' / 12';
- $('wc').textContent=letters(txt).length+' / 36';
- card=createLetter(nm.trim(),txt.trim());
- clearSaved();showCard();
- if(clippedName||clippedNote)$('status').textContent=clippedName?'姓名已保留前 12 个字，请确认。':'祝福已截短，请确认。最多 36 个字，含换行，最多 4 行。';
+ clearSaved();
+ $('nc').textContent=tidy($('who'),12);$('wc').textContent=tidy($('words'),36);$('sc').textContent=tidy($('sender'),12);
+ const pref=[0,2].includes(scene)?'left':'bottom',layout=mode==='auto'?pref:mode;
+ $('autoHint').textContent=mode==='auto'?'当前为'+(pref==='left'?'左侧':'底部'):'';
+ modes().forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===mode));
+ card=makeCard(...fields.map(id=>$(id).value.trim()),layout,starts[scene]);
+ $('scene').innerHTML=titles[scene]+'<small>　/　'+(card.layout==='none'?'无文字':starts[scene].toFixed(1).replace(/\.0$/,'')+' 秒浮现祝福')+'</small>';
 }
-function boot(){
- source=new Blob(parts,{type:'video/mp4'});parts.length=0;
- sourceURL=URL.createObjectURL(source);film.src=sourceURL;
- film.addEventListener('loadeddata',()=>{loaded=true;showCard();$('loading').hidden=true;$('preview').disabled=$('save').disabled=false},{once:true});
- film.addEventListener('seeked',()=>{
-
-   paint(still?13.35:film.currentTime);
- });
- film.addEventListener('error',()=>{$('loading').hidden=false;$('loading').textContent='无法读取影片，请用电脑 Chrome 或 Edge 打开完整文件。'});
+// Keep one live GPU context. Releasing it also frees the previous HDR buffers.
+function loadScene(i){
+ if(engine&&scene===i)return;
+ if(glCanvas)glCanvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+ engine=null;scene=i;
+ glCanvas=document.createElement('canvas');glCanvas.width=1920;glCanvas.height=1080;
+ engine=engines[i](glCanvas);
 }
-decorate();update();
-film.onplay=()=>{cancelAnimationFrame(raf);tick();previewButtons();wake()};
-film.onpause=()=>{cancelAnimationFrame(raf);paint(still?13.35:film.currentTime);previewButtons();wake()};
-film.onended=()=>{showCard();wake()};
-$('preview').onclick=()=>film.paused?play(true):film.pause();
-$('toggle').onclick=$('surface').onclick=toggle;
-$('seek').onpointerdown=()=>{resume=!film.paused;drag=true;film.pause()};
-$('seek').oninput=()=>{if(loaded&&!busy){still=false;film.currentTime=+$('seek').value;paint(still?13.35:film.currentTime);previewButtons()}};
-function endSeek(){if(drag&&resume)play();drag=false}
-window.addEventListener('pointerup',endSeek);window.addEventListener('pointercancel',endSeek);
-for(let field of [$('who'),$('words')]){
- field.addEventListener('input',e=>{if(!e.isComposing)update()});
- field.addEventListener('compositionend',update);
+function drawFilm(ctx,t,preview){
+ engine(t,preview);
+ if(glCanvas.getContext('webgl2').isContextLost())throw Error('显卡资源不足，请重选主题。');
+ ctx.drawImage(glCanvas,0,0);
 }
-$('sound').onclick=()=>{
- film.muted=!film.muted;setIcon('sound',film.muted?'mute':'speaker');setButton('sound',film.muted?'音乐关闭':'音乐开启');$('sound').setAttribute('aria-pressed',String(!film.muted));
-};
-$('help').onclick=()=>{$('info').showModal()};
-$('close').onclick=()=>$('info').close();
-$('info').onclick=e=>{const b=$('info').getBoundingClientRect();if(e.target===$('info')&&(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom))$('info').close()};
-function wake(){
- player.classList.remove('quiet');clearTimeout(timer);
- if(!film.paused)timer=setTimeout(()=>player.classList.add('quiet'),2100)
+function fail(e){
+ film.pause();$('loading').hidden=true;
+ $('status').textContent=e.message||String(e);console.error(e)
 }
-player.onpointermove=player.onpointerdown=wake;
-function fullUI(){
- const is=!!document.fullscreenElement||player.classList.contains('big');
- setIcon('expand',is?'exit':'full');$('expand').title=is?'退出全屏':'全屏';$('expand').setAttribute('aria-label',$('expand').title);wake()
+function paint(t,redraw=true){
+ if(busy||!engine)return;
+ time=Math.min(15,Math.max(0,t));
+ try{if(redraw)drawFilm(view,Math.min(899/60,time),true)}
+ catch(e){engine=null;fail(e);return}
+ overlay.clearRect(0,0,1920,1080);drawLetter(overlay,time,card);
+ $('seek').value=time;$('seek').style.setProperty('--pos',time/15*100+'%');
+ $('clock').textContent='00:'+String(Math.floor(time+.0001)).padStart(2,'0');
 }
-$('expand').onclick=async()=>{
- if(document.fullscreenElement)await document.exitFullscreen();
- else if(player.classList.contains('big'))player.classList.remove('big');
- else {try{await player.requestFullscreen()}catch{player.classList.add('big')}}
- fullUI()
-};
-document.onfullscreenchange=fullUI;
-window.addEventListener('keydown',e=>{
- if(e.key==='Escape'&&player.classList.contains('big')){player.classList.remove('big');fullUI()}
- if(e.code==='Space'&&!e.repeat&&e.target===document.body&&!$('info').open){e.preventDefault();toggle()}
-});
-function lock(yes){
- busy=yes;
- for(let k of ['who','words','preview','save','toggle','seek','surface'])$(k).disabled=yes;
- $('progress').hidden=!yes;
+function showEnd(refresh=false){
+ film.pause();const redraw=!still||refresh;still=true;
+ paint(13.35,redraw);sync()
 }
-$('cancel').onclick=()=>controller?.abort();
-$('save').onclick=async()=>{
- if(!loaded||busy)return;
- if(!window.VideoEncoder||!window.VideoDecoder||!window.VideoFrame){$('status').textContent='当前浏览器不支持逐帧导出。请用电脑上的最新版 Chrome 或 Edge 打开此文件。';return}
- clearSaved();showCard();lock(true);
- const signal=(controller=new AbortController()).signal;
- const report=i=>{$('pct').textContent=Math.min(99,Math.floor(i/9))+'%';$('progress').querySelector('progress').value=i};
+function choose(i){
+ if(busy)return;
+ film.pause();clearSaved();
+ themes().forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
+ try{loadScene(i);update();showEnd(true);
+ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)$('view').animate([{opacity:.64},{opacity:1}],{duration:285,easing:'ease-out'});
+ }catch(e){fail(e)}finally{$('loading').hidden=true}
+}
+function sync(){
+ const paused=film.paused,kind=paused?'play':'pause';
+ icon('toggle',kind);icon('preview',kind);
+ $('toggle').setAttribute('aria-label',paused?'播放':'暂停');
+ $('preview').querySelector('span').textContent=paused?'预览':'暂停';
+}
+function tick(){
+ if(film.paused||busy||drag)return;
+ paint(film.currentTime);raf=requestAnimationFrame(tick)
+}
+async function play(reset=false){
+ if(busy||!engine||drag)return;
+ if(!film.paused&&!reset){film.pause();return}
+ if(still||reset||film.ended||time>=14.99){film.currentTime=0;still=false;paint(0)}
+ try{await film.play()}catch(e){if(e.name!=='AbortError')fail(e)}
+}
+function lock(on){
+ busy=on;
+ for(const b of document.querySelectorAll('main button,main input,main textarea,#music'))if(b.id!=='cancel')b.disabled=on;
+ $('progress').hidden=!on;
+}
+async function save(){
+ if(busy||!engine)return;
+ if(!window.VideoEncoder){$('status').textContent='导出需要支持 WebCodecs 的桌面 Chrome 或 Edge。';return}
+ clearSaved();showEnd();lock(true);controller=new AbortController();
+ const {signal}=controller;
+ const progress=n=>{$('pct').textContent=Math.floor(n/9)+'%';$('progress').querySelector('progress').value=n};
+ progress(0);
  try{
-   report(0);$('progress').querySelector('strong').textContent='正在导出';
-   await document.fonts.ready;
-   let blob;
-   try{blob=await exportMovie(card,signal,report,false)}
-   catch(e){
-     signal.throwIfAborted();console.warn(e);
-     $('progress').querySelector('strong').textContent='切换编码器';report(0);
-     blob=await exportMovie(card,signal,report,true)
-   }
+   if(custom&&!custom.audio)custom.audio=await encodeSong(custom.buffer,signal);
+   const a=custom?.audio;
+   source=a?.blob||originalAudio;index=a?.meta||originalIndex;atoms=a?.boxes||originalAtoms;
+   let result;
+   try{result=await exportMovie(card,signal,progress,false)}
+   catch(e){signal.throwIfAborted();if(e.message.includes('显卡'))throw e;
+    progress(0);$('status').textContent='正在用软件编码重试…';result=await exportMovie(card,signal,progress,true)}
    signal.throwIfAborted();
-   const link=document.createElement('a');
-   link.download='冬夜星芒'+(card.name?'-'+card.name.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_'):'')+'.mp4';
-   link.href=savedURL=URL.createObjectURL(blob);link.textContent='再次保存';
-   $('status').append('已生成带音乐的 MP4。',link);link.click();
- }catch(e){
-   if(signal.aborted)$('status').textContent='已取消导出，可以继续编辑。';
-   else{console.error(e);$('status').textContent='导出未完成。请关闭占用较多内存的标签页，用电脑上的最新版 Chrome 或 Edge 重试。'}
- }finally{lock(false);controller=null}
-};
+   const link=document.createElement('a');savedURL=URL.createObjectURL(result);link.href=savedURL;
+   link.download=names[scene]+(card.layout!=='none'&&card.name?' · '+card.name.replace(/[\\/:*?"<>|]/g,''):'')+'.mp4';
+   link.textContent='再次保存 MP4';$('status').replaceChildren('影片已生成，',link);link.click();
+ }catch(e){$('status').textContent=signal.aborted?'已取消导出。':'导出失败。'+e.message;if(!signal.aborted)console.error(e)}
+ finally{lock(false);controller=null}
+}
+function setup(){
+ $('gallery').replaceChildren(...names.map((n,i)=>{
+   const b=document.createElement('button'),img=new Image();img.alt='';img.src='data:image/jpeg;base64,'+thumbs[i];
+   b.title=titles[i];b.append(img,n);b.onclick=()=>choose(i);return b;
+ }));
+ fields.forEach(id=>{
+   const change=e=>{if(e.isComposing||busy)return;update();showEnd()};
+   $(id).oninput=$(id).oncompositionend=change;
+ });
+ modes().forEach(b=>b.onclick=()=>{mode=b.dataset.mode;update();showEnd()});
+ $('surface').onclick=$('toggle').onclick=$('preview').onclick=()=>play();
+ $('restart').onclick=()=>play(true);
+ $('loop').onclick=()=>{film.loop=!film.loop;$('loop').setAttribute('aria-pressed',film.loop)};
+ $('sound').onclick=()=>{film.muted=!film.muted;icon('sound',film.muted?'mute':'speaker');$('sound').setAttribute('aria-pressed',!film.muted);$('sound').querySelector('span').textContent=film.muted?'音乐关闭':'音乐开启'};
+ film.onplay=()=>{sync();cancelAnimationFrame(raf);tick()};
+ film.onpause=()=>{cancelAnimationFrame(raf);sync()};
+ film.onended=()=>{if(!drag&&!busy)showEnd(true)};
+ const seek=$('seek');
+ seek.onpointerdown=e=>{if(busy)return;seek.setPointerCapture(e.pointerId);drag=true;resume=!film.paused;film.pause()};
+ seek.oninput=()=>{still=false;film.currentTime=+seek.value;paint(+seek.value)};
+ seek.onlostpointercapture=()=>{drag=false;if(resume)play();resume=false};
+ $('save').onclick=save;$('cancel').onclick=()=>controller?.abort();
+ $('help').onclick=()=>$('info').showModal();
+ $('music').onclick=()=>{$('audioMsg').textContent='';$('songs').showModal()};
+ document.querySelectorAll('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+ $('expand').onclick=async()=>{
+   if(document.fullscreenElement)await document.exitFullscreen();
+   else if(player.classList.contains('big'))player.classList.remove('big');
+   else try{await player.requestFullscreen()}catch{player.classList.add('big')}
+   fullscreen()
+ };
+ function reveal(){clearTimeout(timer);player.classList.remove('quiet');timer=setTimeout(()=>player.classList.add('quiet'),3000)}
+ function fullscreen(){const full=document.fullscreenElement||player.classList.contains('big');icon('expand',full?'exit':'full');$('expand').title=full?'退出全屏':'全屏';reveal()}
+ document.onfullscreenchange=fullscreen;player.onpointermove=player.onpointerdown=reveal;
+ document.onkeydown=e=>{
+  if(e.key==='Escape'&&player.classList.contains('big')){player.classList.remove('big');fullscreen()}
+  if(busy||e.isComposing||e.repeat||e.ctrlKey||e.altKey||e.metaKey||document.querySelector('dialog[open]')||e.target.matches('textarea,input[type=text]'))return;
+  if(e.code==='Space'||e.code==='KeyR'){e.preventDefault();play(e.code==='KeyR')}
+ };
+}
+function setMusic(track){
+ film.pause();clearSaved();if(trackURL)URL.revokeObjectURL(trackURL);
+ custom=track;film.src=trackURL=URL.createObjectURL(track?.wav||originalAudio);
+ $('track').textContent='当前配乐 · '+(track?.name||'冬夜星芒（原曲）');
+ $('music').querySelector('span').textContent=track?'自选配乐':'选择配乐';
+ $('songs').close();if(engine)showEnd()
+}
+function boot(data){
+ decorate();setup();
+ originalAudio=new Blob([from64(data)],{type:'audio/mp4'});setMusic(null);
+ $('original').onclick=()=>setMusic(null);$('pick').onclick=()=>$('file').click();
+ $('file').onchange=importSong;
+ choose(0)
+}
+
+
+// Decode once, resample to the same clock as the film and reuse this PCM for preview and export.
+function pcmWave(b){
+ const bytes=new ArrayBuffer(44+b.length*4),v=new DataView(bytes);
+ function text(p,s){for(let i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i))}
+ text(0,'RIFF');v.setUint32(4,bytes.byteLength-8,true);text(8,'WAVEfmt ');v.setUint32(16,16,true);
+ v.setUint16(20,1,true);v.setUint16(22,2,true);v.setUint32(24,48000,true);v.setUint32(28,192000,true);
+ v.setUint16(32,4,true);v.setUint16(34,16,true);text(36,'data');v.setUint32(40,b.length*4,true);
+ for(let ch=0;ch<2;ch++){const p=b.getChannelData(ch);
+ for(let j=0;j<p.length;j++)v.setInt16(44+4*j+2*ch,Math.max(-1,Math.min(p[j],1))*32767,true)}
+ return new Blob([bytes],{type:'audio/wav'})
+}
+let musicRequest=0;
+async function importSong(){
+ const f=$('file').files[0];if(!f)return;
+ $('file').value='';const token=++musicRequest;
+ $('audioMsg').textContent='正在读取本地配乐…';
+ try{
+   const mixer=new OfflineAudioContext(2,720000,48000),input=mixer.createBufferSource();
+   input.buffer=await mixer.decodeAudioData(await f.arrayBuffer());
+   const g=mixer.createGain(),end=Math.min(15,input.buffer.duration);
+   g.gain.setValueAtTime(1,Math.max(0,end-.1));g.gain.linearRampToValueAtTime(0,end);
+   input.connect(g).connect(mixer.destination);input.start(0);
+   const buffer=await mixer.startRendering();
+   if(token!==musicRequest||!$('songs').open||busy)return;
+   setMusic({name:f.name,buffer,wav:pcmWave(buffer)});
+ }catch{if(token===musicRequest)$('audioMsg').textContent='无法解码这个文件，请试试 MP3、M4A 或 WAV。'}
+}
+$('songs').onclose=()=>{musicRequest++};
+async function encodeSong(buffer,signal){
+ const config={codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:192000,aac:{format:'aac'}};
+ if(!window.AudioEncoder||!(await AudioEncoder.isConfigSupported(config)).supported)throw Error('此浏览器不能编码 AAC，请恢复原曲或换用桌面 Chrome。');
+ let problem;const chunks=[],encoder=new AudioEncoder({output:chunk=>{
+   const a=new Uint8Array(chunk.byteLength);chunk.copyTo(a);chunks.push(a)
+ },error:e=>{problem=e}});
+ try{
+   encoder.configure(config);
+   for(let j=0;j<708;j++){
+     signal.throwIfAborted();if(problem)throw problem;
+     const data=new Float32Array(2048);
+     if(j>0)for(let c=0;c<2;c++)data.set(buffer.getChannelData(c).subarray((j-1)*1024,j*1024),1024*c);
+     const frame=new AudioData({format:'f32-planar',sampleRate:48000,numberOfFrames:1024,numberOfChannels:2,timestamp:Math.round(j*1024e6/48000),data});
+     try{encoder.encode(frame)}finally{frame.close()}
+     if(j%24===0)await delay(4)
+   }
+   await encoder.flush();if(problem)throw problem;
+ }finally{if(encoder.state!=='closed')encoder.close()}
+ // AAC-LC stereo at 48 kHz, 15 s with a 1024 sample priming edit. Rebuild the sample sizes and chunk offsets.
+ if(chunks.length<705)throw Error('AAC 音频不完整');
+ const astsz=originalAtoms.astsz.slice(),v=new DataView(astsz.buffer);
+ chunks.length=705;
+ let pos=0;
+ const audio=chunks.map((a,i)=>{v.setUint32(20+i*4,a.length);const offset=pos;pos+=a.length;return [offset,a.length]});
+ return {blob:new Blob(chunks),meta:{audio},boxes:{...originalAtoms,astsz}}
+}
+
 

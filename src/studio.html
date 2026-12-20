@@ -1,8 +1,32 @@
 <!doctype html>
 <html lang="zh-CN"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark"><title>冬夜星芒 · 圣诞祝福</title>
-<style>@@style.css@@</style></head>
+<meta charset="utf-8">
+<!--
+The MIT License
+
+Copyright (c) 2026 灵犀 (project contributions)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+--><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><title>冬夜星芒 · 圣诞祝福工坊</title>
+<style>@@CSS@@</style></head>
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -21,56 +45,65 @@
 <div class="brand">
 <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><g stroke="currentColor" fill="none"><circle cx="32" cy="32" r="22" stroke-width=".7"/><circle cx="32" cy="32" r="26" stroke-width="1.1" stroke-dasharray="1 4.105"/><path d="M13 13 51 51M13 51 51 13" stroke-width="1.1"/></g><path fill="currentColor" d="M32 0Q35 29 60 32 35 35 32 64 29 35 4 32 29 29 32 0"/><path fill="#132736" d="m32 20 4 12-4 12-4-12Z"/></svg>
 <div><h1>冬夜星芒</h1><div class="en">WINTER NOCTURNE</div></div></div>
-<div class="tools"><button id="sound" title="只控制预览声音，导出始终带音乐" aria-pressed="true"><svg><use href="#speaker"/></svg><span>音乐开启</span></button><i></i>
-<button id="help" aria-label="使用说明"><svg><use href="#helpicon"/></svg><span>使用说明</span></button></div>
-</header>
+<div class="tools">
+<button id="sound" title="预览声音" aria-label="预览声音" aria-pressed="true"><svg><use href="#speaker"/></svg><span>音乐开启</span></button><i></i>
+<button id="music"><svg viewBox="0 0 24 24"><path d="M8 18V6l12-3v12M8 10l12-3"/><ellipse cx="5" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/></svg><span>选择配乐</span></button><i></i>
+<button id="help" aria-label="使用说明"><svg><use href="#helpicon"/></svg><span>使用说明</span></button>
+</div></header>
 <main>
 <section class="view" aria-label="影片预览">
 <div id="player">
 <div class="screen">
-<video id="film" playsinline preload="auto" disablepictureinpicture></video>
-<img id="cardBack" alt="" src="data:image/jpeg;base64,@@POSTER@@"><canvas id="overlay" width="780" height="1080" aria-hidden="true"></canvas>
-<button id="surface" aria-label="从头预览"></button>
-<div id="loading" role="status">正在准备影片…</div>
+<canvas id="view" width="1920" height="1080"></canvas>
+<canvas id="overlay" width="1920" height="1080" aria-hidden="true"></canvas>
+<button id="surface" aria-label="播放或暂停"></button>
+<div id="loading" role="status">正在点亮星空…</div>
 </div>
 <div class="bar">
-<button id="toggle" aria-label="播放" title="播放"><svg><use href="#play"/></svg></button>
+<button id="toggle" aria-label="播放" title="播放 / 暂停（空格）"><svg><use href="#play"/></svg></button>
+<button id="restart" aria-label="重播" title="重播（R）"><svg viewBox="0 0 24 24"><path d="M3.5 10a8.6 8.6 0 1 1 .9 6M3.5 4v6h6"/></svg></button>
 <span id="clock">00:00</span>
-<input type="range" id="seek" aria-label="影片进度" min="0" max="15" value="0" step="0.016666667">
-<span class="duration">00:15</span>
+<input type="range" id="seek" aria-label="影片进度" min="0" max="15" value="0" step="0.016666666666666666">
+<span>00:15</span>
+<button id="loop" aria-label="循环播放" title="循环播放" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m14 2 4 4-4 4M3 13v-3a4 4 0 0 1 4-4h11m-8 16-4-4 4-4m11-3v3a4 4 0 0 1-4 4H6"/></svg></button>
 <button id="expand" title="全屏" aria-label="全屏"><svg><use href="#full"/></svg></button>
-</div>
-</div>
-<div class="meta"><span><svg><use href="#spark"/></svg><span id="scene">片尾效果 · 祝福从第 10 秒浮现</span></span><span class="spec">1080P <b>·</b> 60 FPS</span></div>
+</div></div>
+<div class="meta"><span><svg><use href="#spark"/></svg><span id="scene"></span></span><span class="spec">1080P <b>·</b> 60 FPS</span></div>
+<div id="gallery" aria-label="影片主题，共 11 款" role="group"></div>
 </section>
 <section class="paper">
 <canvas id="sprig" width="540" height="330" aria-hidden="true"></canvas>
-<h2>写下祝福</h2>
-<div class="smallcap">CHRISTMAS WISHES</div>
+<h2>写下祝福</h2><div class="smallcap">CHRISTMAS WISHES</div>
 <div class="field"><label for="who">收信人<span id="nc"></span></label>
-<input id="who" type="text" placeholder="输入姓名或昵称" autocomplete="off" value=""></div>
+<input id="who" type="text" placeholder="姓名或昵称（选填）" autocomplete="off" value="亲爱的"></div>
 <div class="field"><label for="words">祝福语<span id="wc"></span></label>
-<textarea rows="3" id="words" placeholder="想对 Ta 说的话…" spellcheck="false">圣诞快乐！
-愿所有美好都如约而至。</textarea></div>
-<div class="actions">
-<button id="preview" disabled><svg><use href="#play"/></svg><span>预览</span></button>
-<button id="save" disabled><svg><use href="#download"/></svg><span>导出 MP4</span></button>
+<textarea rows="3" id="words" placeholder="想对 Ta 说的话…" spellcheck="false">圣诞快乐！愿所有美好都如约而至。</textarea></div>
+<div class="field"><label for="sender">署名<span id="sc"></span></label>
+<input id="sender" type="text" placeholder="你的名字（选填）" autocomplete="off"></div>
+<div class="field"><label id="layoutTitle">祝福位置<span id="autoHint"></span></label>
+<div id="modes" role="group" aria-labelledby="layoutTitle">
+<button data-mode="auto" aria-pressed="true">跟随主题</button><button data-mode="left">左侧</button><button data-mode="bottom">底部</button><button data-mode="none">隐藏</button></div>
 </div>
+<div class="actions">
+<button id="preview"><svg><use href="#play"/></svg><span>预览</span></button>
+<button id="save"><svg><use href="#download"/></svg><span>导出 MP4</span></button></div>
 <div id="status" role="status" aria-live="polite"></div>
 <div id="progress" hidden><div><i></i><strong>正在导出</strong><span id="pct"></span><button id="cancel">取消</button></div><progress value="0" max="900"></progress></div>
-</section>
-</main>
+</section></main>
 <footer aria-hidden="true"><i></i><svg><use href="#spark"/></svg><i></i></footer>
 </div>
-<dialog id="info"><button id="close" aria-label="关闭">×</button><h2>使用说明</h2>
-<p><b>编辑祝福</b><br>输入姓名和祝福，左侧会展示片尾效果。姓名可以留空，祝福语最多 36 个字、4 行。</p>
-<p><b>预览影片</b><br>点「预览」从头播放，拖动进度条可查看指定时刻。音乐开关只影响预览。</p>
-<p><b>保存 MP4</b><br>建议用电脑上的最新版 Chrome 或 Edge 打开。导出时保持页面开启，完成后可在浏览器下载列表中找到视频。</p>
-<p>文件自带音乐和画面，编辑与导出均在本机完成。重新打开会恢复示例，分享时请发送导出的 MP4。</p><p>冬夜星芒 · 灵犀 · v1.0.0</p></dialog>
-<script>const index = @@META@@;
-@@movie.js@@
-@@letter.js@@
-@@app.js@@
-</script>
-@@MOVIE@@
-<script>boot()</script></body></html>
+<audio id="film" preload="auto" hidden></audio>
+<dialog id="info"><button class="close" aria-label="关闭">×</button><h2>使用说明</h2>
+<p><b>挑选影片</b><br>从 11 个主题中点选缩略图查看片尾。切换主题会保留文字。「跟随主题」使用原片排版，选「隐藏」可导出纯画面与音乐。</p>
+<p><b>编辑祝福</b><br>姓名和署名各可写 12 字，祝福语最多 36 字、4 行。底部排版会将称呼和短句合并。编辑时自动回到片尾。</p>
+<p><b>播放与配乐</b><br>按空格播放或暂停，按 R 重播。拖动进度条可查看各个时刻。声音开关仅影响预览。</p>
+<p><b>导出影片</b><br>建议用开启硬件加速的桌面 Chrome 或 Edge。导出共 900 帧，请保持页面打开。完成后可在下载列表找到影片。</p>
+<p>画面、配乐与导出均在本机处理。重新打开文件会恢复示例。冬夜星芒 · 灵犀</p></dialog>
+<dialog id="songs"><button class="close" aria-label="关闭">×</button><h2>选择配乐</h2>
+<p id="track"></p><div class="actions"><button id="original">恢复原曲</button><button id="pick">选择本地文件</button></div>
+<input hidden id="file" type="file" accept="audio/*,video/mp4,.m4a,.mp3,.wav">
+<p>使用开头 15 秒，不足部分以静音补齐。自选音乐不会改变粒子动画的节奏。导出自选音乐需浏览器支持 AAC 编码。</p><div id="audioMsg" role="status"></div></dialog>
+
+<script>
+@@SCRIPT@@
+</script></body></html>
